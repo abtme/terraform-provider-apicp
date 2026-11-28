@@ -1,6 +1,16 @@
 # Changelog
 
-## Unreleased - with apicp's firewall address lists (branch firewall-lists, not released)
+## v0.5.0 (2026-11-28) - with apicp 0.9.0 (proxy sites), 0.10.0 (firewall address lists), 0.11.2 (plain HTTP on proxy sites)
+
+Each new setting is sent only when it is set, so configurations that do not use them work as before with older apicp.
+
+- `apicp_web_domain`: `proxy_port` makes the site a proxy site (apicp 0.9.0+): nginx passes every request except the
+  certificate check to a service on `127.0.0.1:proxy_port`. Admin tokens only; not together with `php_version` or
+  `node_version`. `php_version` also lists 8.5 and 8.6.
+- `apicp_web_domain`: `http_redirect` (apicp 0.11.2+): `false` on a proxy site serves plain HTTP too instead of
+  redirecting it to HTTPS (the service gets `X-Forwarded-Proto: http`). Admin tokens only; `false` without
+  `proxy_port` is refused at plan time; removing `proxy_port` resets it to `true`. An apicp that does not report it
+  reads as `true` (it always redirects).
 
 - New resource `apicp_firewall_list`: a named set of addresses used by name from accept rules and restrictions;
   changing it updates every user in place (`PATCH`), apicp refuses to delete or rename one in use.

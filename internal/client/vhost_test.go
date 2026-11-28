@@ -129,3 +129,50 @@ func TestPatchVhostAlwaysSendsEveryRuntimeField(t *testing.T) {
 		}
 	}
 }
+
+// http_redirect is sent only when set, so an older apicp (which does not know the field) sees the same request;
+// an answer without it (older apicp) reads as nil, which the resource treats as true.
+func TestHTTPRedirectSentOnlyWhenSet(t *testing.T) {
+	c, last := capture(t, `{"id":"vh_1","domain":"example.test","proxy_port":8096}`)
+
+	v, err := c.CreateVhost("example.test", nil, VhostRuntime{ProxyPort: 8096})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(*last, "http_redirect") {
+		t.Errorf("create without the setting sent it: %s", *last)
+	}
+	if v.HTTPRedirect != nil {
+		t.Errorf("an answer without the field read as %v, want nil", *v.HTTPRedirect)
+	}
+
+	f := false
+	if _, err := c.CreateVhost("example.test", nil, VhostRuntime{ProxyPort: 8096, HTTPRedirect: &f}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(*last, `"http_redirect":false`) {
+		t.Errorf("create with false did not send it: %s", *last)
+	}
+
+	if _, err := c.PatchVhost("vh_1", "example.test", nil, VhostRuntime{ProxyPort: 8096}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(*last, "http_redirect") {
+		t.Errorf("patch without the setting sent it: %s", *last)
+	}
+	if _, err := c.PatchVhost("vh_1", "example.test", nil, VhostRuntime{ProxyPort: 8096, HTTPRedirect: &f}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(*last, `"http_redirect":false`) {
+		t.Errorf("patch with false did not send it: %s", *last)
+	}
+
+	c2, _ := capture(t, `{"id":"vh_1","domain":"example.test","proxy_port":8096,"http_redirect":false}`)
+	v2, err := c2.GetVhost("vh_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v2.HTTPRedirect == nil || *v2.HTTPRedirect {
+		t.Errorf("http_redirect false read back as %v", v2.HTTPRedirect)
+	}
+}

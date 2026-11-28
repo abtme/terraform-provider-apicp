@@ -27,6 +27,9 @@ type Vhost struct {
 	AppPort     int    `json:"app_port,omitempty"`
 	// ProxyPort is set on a proxy site: nginx passes every request to 127.0.0.1:ProxyPort (apicp 0.9+).
 	ProxyPort int `json:"proxy_port,omitempty"`
+	// HTTPRedirect false: the proxy site serves plain HTTP too instead of redirecting it to HTTPS (apicp 0.11.2+).
+	// nil from an older apicp, which always redirects.
+	HTTPRedirect *bool `json:"http_redirect,omitempty"`
 }
 
 // VhostRuntime is what runs a vhost: nothing (static), a PHP version, or a Node.js app. apicp refuses PHP and Node
@@ -36,29 +39,33 @@ type VhostRuntime struct {
 	NodeVersion string
 	AppEntry    string
 	ProxyPort   int
+	// HTTPRedirect is sent only when set (nil = not in the configuration), so older apicp sees the same request.
+	HTTPRedirect *bool
 }
 
 type vhostCreateRequest struct {
-	Domain      string   `json:"domain"`
-	Aliases     []string `json:"aliases,omitempty"`
-	PHPVersion  string   `json:"php_version,omitempty"`
-	NodeVersion string   `json:"node_version,omitempty"`
-	AppEntry    string   `json:"app_entry,omitempty"`
-	ProxyPort   int      `json:"proxy_port,omitempty"`
+	Domain       string   `json:"domain"`
+	Aliases      []string `json:"aliases,omitempty"`
+	PHPVersion   string   `json:"php_version,omitempty"`
+	NodeVersion  string   `json:"node_version,omitempty"`
+	AppEntry     string   `json:"app_entry,omitempty"`
+	ProxyPort    int      `json:"proxy_port,omitempty"`
+	HTTPRedirect *bool    `json:"http_redirect,omitempty"`
 }
 
 type vhostPatchRequest struct {
-	Domain      *string   `json:"domain,omitempty"`
-	PHPVersion  *string   `json:"php_version,omitempty"`
-	NodeVersion *string   `json:"node_version,omitempty"`
-	AppEntry    *string   `json:"app_entry,omitempty"`
-	ProxyPort   *int      `json:"proxy_port,omitempty"`
-	Aliases     *[]string `json:"aliases,omitempty"`
+	Domain       *string   `json:"domain,omitempty"`
+	PHPVersion   *string   `json:"php_version,omitempty"`
+	NodeVersion  *string   `json:"node_version,omitempty"`
+	AppEntry     *string   `json:"app_entry,omitempty"`
+	ProxyPort    *int      `json:"proxy_port,omitempty"`
+	HTTPRedirect *bool     `json:"http_redirect,omitempty"`
+	Aliases      *[]string `json:"aliases,omitempty"`
 }
 
 func (c *Client) CreateVhost(domain string, aliases []string, rt VhostRuntime) (*Vhost, error) {
 	var v Vhost
-	req := vhostCreateRequest{Domain: domain, Aliases: aliases, PHPVersion: rt.PHPVersion, NodeVersion: rt.NodeVersion, AppEntry: rt.AppEntry, ProxyPort: rt.ProxyPort}
+	req := vhostCreateRequest{Domain: domain, Aliases: aliases, PHPVersion: rt.PHPVersion, NodeVersion: rt.NodeVersion, AppEntry: rt.AppEntry, ProxyPort: rt.ProxyPort, HTTPRedirect: rt.HTTPRedirect}
 	if err := c.Post("/v1/vhosts", req, &v); err != nil {
 		return nil, err
 	}
@@ -89,7 +96,7 @@ func (c *Client) PatchVhost(id, domain string, aliases []string, rt VhostRuntime
 		aliases = []string{}
 	}
 
-	req := vhostPatchRequest{Domain: &domain, PHPVersion: &rt.PHPVersion, NodeVersion: &rt.NodeVersion, AppEntry: &rt.AppEntry, ProxyPort: &rt.ProxyPort, Aliases: &aliases}
+	req := vhostPatchRequest{Domain: &domain, PHPVersion: &rt.PHPVersion, NodeVersion: &rt.NodeVersion, AppEntry: &rt.AppEntry, ProxyPort: &rt.ProxyPort, HTTPRedirect: rt.HTTPRedirect, Aliases: &aliases}
 	if err := c.Patch("/v1/vhosts/"+id, req, &v); err != nil {
 		return nil, err
 	}

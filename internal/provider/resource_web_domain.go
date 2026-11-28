@@ -18,6 +18,23 @@ import (
 
 var _ resource.Resource = &WebDomainResource{}
 var _ resource.ResourceWithImportState = &WebDomainResource{}
+var _ resource.ResourceWithValidateConfig = &WebDomainResource{}
+
+// ValidateConfig refuses http_redirect = false without a proxy_port at plan time (apicp answers 422 for it).
+func (r *WebDomainResource) ValidateConfig(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
+	var cfg WebDomainResourceModel
+	resp.Diagnostics.Append(req.Config.Get(ctx, &cfg)...)
+	if resp.Diagnostics.HasError() || cfg.HTTPRedirect.IsNull() || cfg.HTTPRedirect.IsUnknown() || cfg.HTTPRedirect.ValueBool() {
+		return
+	}
+	if cfg.ProxyPort.IsUnknown() {
+		return
+	}
+	if cfg.ProxyPort.IsNull() || cfg.ProxyPort.ValueInt64() == 0 {
+		resp.Diagnostics.AddAttributeError(path.Root("http_redirect"), "http_redirect = false needs a proxy site",
+			"Serving plain HTTP instead of redirecting it to HTTPS is only for proxy sites: set proxy_port too.")
+	}
+}
 
 func NewWebDomainResource() resource.Resource { return &WebDomainResource{} }
 
@@ -37,10 +54,17 @@ type WebDomainResourceModel struct {
 	AppEntry     types.String `tfsdk:"app_entry"`
 	AppPort      types.Int64  `tfsdk:"app_port"`
 	ProxyPort    types.Int64  `tfsdk:"proxy_port"`
+	HTTPRedirect types.Bool   `tfsdk:"http_redirect"`
 }
 
 func (m *WebDomainResourceModel) runtime() client.VhostRuntime {
-	return client.VhostRuntime{PHPVersion: m.PHPVersion.ValueString(), NodeVersion: m.NodeVersion.ValueString(), AppEntry: m.AppEntry.ValueString(), ProxyPort: int(m.ProxyPort.ValueInt64())}
+	rt := client.VhostRuntime{PHPVersion: m.PHPVersion.ValueString(), NodeVersion: m.NodeVersion.ValueString(), AppEntry: m.AppEntry.ValueString(), ProxyPort: int(m.ProxyPort.ValueInt64())}
+	// Sent only when known (set in the configuration, or kept from state): older apicp never sees the field.
+	if !m.HTTPRedirect.IsNull() && !m.HTTPRedirect.IsUnknown() {
+		b := m.HTTPRedirect.ValueBool()
+		rt.HTTPRedirect = &b
+	}
+	return rt
 }
 
 func (r *WebDomainResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -115,6 +139,14 @@ func (r *WebDomainResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 				MarkdownDescription: "Make this a proxy site (apicp 0.9+): nginx passes every request except the certificate check to a service the server's administrator runs on `127.0.0.1:proxy_port` " +
 					"(no upload size limit, streamed, 900 s timeouts). Admin tokens only. Cannot be set together with `php_version` or `node_version`. `0` (or removing it) makes it a plain site again.",
 			},
+			"http_redirect": schema.BoolAttribute{
+				Optional: true,
+				Computed: true,
+				MarkdownDescription: "Proxy sites only (apicp 0.11.2+): `false` makes port 80 pass requests to the service too (with `X-Forwarded-Proto: http`) " +
+					"instead of redirecting them to HTTPS, e.g. for a `curl example.com` style service; the service then handles plain HTTP itself " +
+					"(and redirects browsers if it wants to). Admin tokens only. Left out: whatever the site has (`true`, redirect, unless changed elsewhere). " +
+					"Removing `proxy_port` resets it to `true`. Sent only when set, so older apicp sees the same request as before.",
+			},
 		},
 	}
 }
@@ -168,6 +200,7 @@ func (r *WebDomainResource) applyVhost(ctx context.Context, v *client.Vhost, m *
 	m.AppEntry = types.StringValue(v.AppEntry)
 	m.AppPort = types.Int64Value(int64(v.AppPort))
 	m.ProxyPort = types.Int64Value(int64(v.ProxyPort))
+	m.HTTPRedirect = types.BoolValue(v.HTTPRedirect == nil || *v.HTTPRedirect) // older apicp: always redirects
 
 	return diags
 }
