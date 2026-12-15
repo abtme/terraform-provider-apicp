@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased - with apicp 0.8.7 (backup emails), 0.13.0 (per-site HTTP/2) and 0.15.0 (alias redirects)
+## v0.6.0 (2026-12-15) - with apicp 0.8.7 (backup emails), 0.13.0 (per-site HTTP/2) and 0.15.0 (alias redirects)
 
 - `apicp_web_domain`: `redirect_aliases` (apicp 0.15.0+): `true` makes every alias answer with a permanent redirect
   (301) to `https://<domain>` and the same path once the site has a certificate, so `www.example.com` sends visitors
