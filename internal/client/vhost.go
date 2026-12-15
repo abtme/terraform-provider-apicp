@@ -30,6 +30,12 @@ type Vhost struct {
 	// HTTPRedirect false: the proxy site serves plain HTTP too instead of redirecting it to HTTPS (apicp 0.11.2+).
 	// nil from an older apicp, which always redirects.
 	HTTPRedirect *bool `json:"http_redirect,omitempty"`
+	// RedirectAliases: every alias answers with a 301 to https://<domain> once the site has HTTPS (apicp 0.15.0+).
+	// false from an older apicp, which has no such setting.
+	RedirectAliases bool `json:"redirect_aliases,omitempty"`
+	// HTTP2: whether the site's HTTPS uses HTTP/2 (apicp 0.13.0+; default true, false for a proxy site). nil from an
+	// older apicp, which uses HTTP/2 wherever its nginx has it.
+	HTTP2 *bool `json:"http2,omitempty"`
 }
 
 // VhostRuntime is what runs a vhost: nothing (static), a PHP version, or a Node.js app. apicp refuses PHP and Node
@@ -41,31 +47,38 @@ type VhostRuntime struct {
 	ProxyPort   int
 	// HTTPRedirect is sent only when set (nil = not in the configuration), so older apicp sees the same request.
 	HTTPRedirect *bool
+	// RedirectAliases and HTTP2 likewise.
+	RedirectAliases *bool
+	HTTP2           *bool
 }
 
 type vhostCreateRequest struct {
-	Domain       string   `json:"domain"`
-	Aliases      []string `json:"aliases,omitempty"`
-	PHPVersion   string   `json:"php_version,omitempty"`
-	NodeVersion  string   `json:"node_version,omitempty"`
-	AppEntry     string   `json:"app_entry,omitempty"`
-	ProxyPort    int      `json:"proxy_port,omitempty"`
-	HTTPRedirect *bool    `json:"http_redirect,omitempty"`
+	Domain          string   `json:"domain"`
+	Aliases         []string `json:"aliases,omitempty"`
+	PHPVersion      string   `json:"php_version,omitempty"`
+	NodeVersion     string   `json:"node_version,omitempty"`
+	AppEntry        string   `json:"app_entry,omitempty"`
+	ProxyPort       int      `json:"proxy_port,omitempty"`
+	HTTPRedirect    *bool    `json:"http_redirect,omitempty"`
+	RedirectAliases *bool    `json:"redirect_aliases,omitempty"`
+	HTTP2           *bool    `json:"http2,omitempty"`
 }
 
 type vhostPatchRequest struct {
-	Domain       *string   `json:"domain,omitempty"`
-	PHPVersion   *string   `json:"php_version,omitempty"`
-	NodeVersion  *string   `json:"node_version,omitempty"`
-	AppEntry     *string   `json:"app_entry,omitempty"`
-	ProxyPort    *int      `json:"proxy_port,omitempty"`
-	HTTPRedirect *bool     `json:"http_redirect,omitempty"`
-	Aliases      *[]string `json:"aliases,omitempty"`
+	Domain          *string   `json:"domain,omitempty"`
+	PHPVersion      *string   `json:"php_version,omitempty"`
+	NodeVersion     *string   `json:"node_version,omitempty"`
+	AppEntry        *string   `json:"app_entry,omitempty"`
+	ProxyPort       *int      `json:"proxy_port,omitempty"`
+	HTTPRedirect    *bool     `json:"http_redirect,omitempty"`
+	RedirectAliases *bool     `json:"redirect_aliases,omitempty"`
+	HTTP2           *bool     `json:"http2,omitempty"`
+	Aliases         *[]string `json:"aliases,omitempty"`
 }
 
 func (c *Client) CreateVhost(domain string, aliases []string, rt VhostRuntime) (*Vhost, error) {
 	var v Vhost
-	req := vhostCreateRequest{Domain: domain, Aliases: aliases, PHPVersion: rt.PHPVersion, NodeVersion: rt.NodeVersion, AppEntry: rt.AppEntry, ProxyPort: rt.ProxyPort, HTTPRedirect: rt.HTTPRedirect}
+	req := vhostCreateRequest{Domain: domain, Aliases: aliases, PHPVersion: rt.PHPVersion, NodeVersion: rt.NodeVersion, AppEntry: rt.AppEntry, ProxyPort: rt.ProxyPort, HTTPRedirect: rt.HTTPRedirect, RedirectAliases: rt.RedirectAliases, HTTP2: rt.HTTP2}
 	if err := c.Post("/v1/vhosts", req, &v); err != nil {
 		return nil, err
 	}
@@ -96,7 +109,7 @@ func (c *Client) PatchVhost(id, domain string, aliases []string, rt VhostRuntime
 		aliases = []string{}
 	}
 
-	req := vhostPatchRequest{Domain: &domain, PHPVersion: &rt.PHPVersion, NodeVersion: &rt.NodeVersion, AppEntry: &rt.AppEntry, ProxyPort: &rt.ProxyPort, HTTPRedirect: rt.HTTPRedirect, Aliases: &aliases}
+	req := vhostPatchRequest{Domain: &domain, PHPVersion: &rt.PHPVersion, NodeVersion: &rt.NodeVersion, AppEntry: &rt.AppEntry, ProxyPort: &rt.ProxyPort, HTTPRedirect: rt.HTTPRedirect, RedirectAliases: rt.RedirectAliases, HTTP2: rt.HTTP2, Aliases: &aliases}
 	if err := c.Patch("/v1/vhosts/"+id, req, &v); err != nil {
 		return nil, err
 	}

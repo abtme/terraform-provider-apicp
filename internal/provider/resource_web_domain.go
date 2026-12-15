@@ -41,20 +41,22 @@ func NewWebDomainResource() resource.Resource { return &WebDomainResource{} }
 type WebDomainResource struct{ client *client.Client }
 
 type WebDomainResourceModel struct {
-	ID           types.String `tfsdk:"id"`
-	Domain       types.String `tfsdk:"domain"`
-	Aliases      types.Set    `tfsdk:"aliases"`
-	NodeID       types.String `tfsdk:"node_id"`
-	DocumentRoot types.String `tfsdk:"document_root"`
-	UnixUser     types.String `tfsdk:"unix_user"`
-	Status       types.String `tfsdk:"status"`
-	TLSEnabled   types.Bool   `tfsdk:"tls_enabled"`
-	PHPVersion   types.String `tfsdk:"php_version"`
-	NodeVersion  types.String `tfsdk:"node_version"`
-	AppEntry     types.String `tfsdk:"app_entry"`
-	AppPort      types.Int64  `tfsdk:"app_port"`
-	ProxyPort    types.Int64  `tfsdk:"proxy_port"`
-	HTTPRedirect types.Bool   `tfsdk:"http_redirect"`
+	ID              types.String `tfsdk:"id"`
+	Domain          types.String `tfsdk:"domain"`
+	Aliases         types.Set    `tfsdk:"aliases"`
+	NodeID          types.String `tfsdk:"node_id"`
+	DocumentRoot    types.String `tfsdk:"document_root"`
+	UnixUser        types.String `tfsdk:"unix_user"`
+	Status          types.String `tfsdk:"status"`
+	TLSEnabled      types.Bool   `tfsdk:"tls_enabled"`
+	PHPVersion      types.String `tfsdk:"php_version"`
+	NodeVersion     types.String `tfsdk:"node_version"`
+	AppEntry        types.String `tfsdk:"app_entry"`
+	AppPort         types.Int64  `tfsdk:"app_port"`
+	ProxyPort       types.Int64  `tfsdk:"proxy_port"`
+	HTTPRedirect    types.Bool   `tfsdk:"http_redirect"`
+	RedirectAliases types.Bool   `tfsdk:"redirect_aliases"`
+	HTTP2           types.Bool   `tfsdk:"http2"`
 }
 
 func (m *WebDomainResourceModel) runtime() client.VhostRuntime {
@@ -63,6 +65,14 @@ func (m *WebDomainResourceModel) runtime() client.VhostRuntime {
 	if !m.HTTPRedirect.IsNull() && !m.HTTPRedirect.IsUnknown() {
 		b := m.HTTPRedirect.ValueBool()
 		rt.HTTPRedirect = &b
+	}
+	if !m.RedirectAliases.IsNull() && !m.RedirectAliases.IsUnknown() {
+		b := m.RedirectAliases.ValueBool()
+		rt.RedirectAliases = &b
+	}
+	if !m.HTTP2.IsNull() && !m.HTTP2.IsUnknown() {
+		b := m.HTTP2.ValueBool()
+		rt.HTTP2 = &b
 	}
 	return rt
 }
@@ -147,6 +157,21 @@ func (r *WebDomainResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 					"(and redirects browsers if it wants to). Admin tokens only. Left out: whatever the site has (`true`, redirect, unless changed elsewhere). " +
 					"Removing `proxy_port` resets it to `true`. Sent only when set, so older apicp sees the same request as before.",
 			},
+			"redirect_aliases": schema.BoolAttribute{
+				Optional: true,
+				Computed: true,
+				MarkdownDescription: "apicp 0.15.0+: `true` makes every alias answer with a permanent redirect (301) to `https://<domain>` and the same path, " +
+					"so the site has one address (`www.example.com` to `example.com`). Works once the site has a certificate; the certificate keeps " +
+					"covering the aliases and their renewals keep working. No effect without `aliases`. Left out: whatever the site has " +
+					"(`false`, the aliases serve the site, unless changed elsewhere). Sent only when set, so older apicp sees the same request as before.",
+			},
+			"http2": schema.BoolAttribute{
+				Optional: true,
+				Computed: true,
+				MarkdownDescription: "apicp 0.13.0+: `false` keeps the site's HTTPS on HTTP/1.1; `true` uses HTTP/2 where the server's nginx has it (1.25.1 or newer). " +
+					"Left out: whatever the site has (`true` for an ordinary site, `false` for a proxy site, where big uploads are much faster over HTTP/1.1). " +
+					"Changing `proxy_port` to or from 0 without setting it returns it to the new kind's default. Sent only when set, so older apicp sees the same request as before.",
+			},
 		},
 	}
 }
@@ -201,6 +226,8 @@ func (r *WebDomainResource) applyVhost(ctx context.Context, v *client.Vhost, m *
 	m.AppPort = types.Int64Value(int64(v.AppPort))
 	m.ProxyPort = types.Int64Value(int64(v.ProxyPort))
 	m.HTTPRedirect = types.BoolValue(v.HTTPRedirect == nil || *v.HTTPRedirect) // older apicp: always redirects
+	m.HTTP2 = types.BoolValue(v.HTTP2 == nil || *v.HTTP2)                      // older apicp: HTTP/2 wherever nginx has it
+	m.RedirectAliases = types.BoolValue(v.RedirectAliases)                     // older apicp: never
 
 	return diags
 }
