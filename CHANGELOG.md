@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased - with apicp 0.13.0 (per-site HTTP/2) and 0.15.0 (alias redirects)
+## Unreleased - with apicp 0.8.7 (backup emails), 0.13.0 (per-site HTTP/2) and 0.15.0 (alias redirects)
 
 - `apicp_web_domain`: `redirect_aliases` (apicp 0.15.0+): `true` makes every alias answer with a permanent redirect
   (301) to `https://<domain>` and the same path once the site has a certificate, so `www.example.com` sends visitors
@@ -9,6 +9,10 @@
 - `apicp_web_domain`: `http2` (apicp 0.13.0+): `false` keeps the site's HTTPS on HTTP/1.1. Left out: the site's own
   setting (HTTP/2, or HTTP/1.1 for a proxy site). Sent only when set; an apicp that does not report it reads as
   `true`.
+- `apicp_system_backup_config`: `notify_emails` and `notify_on` (apicp 0.8.7+): who gets each backup run's result by
+  email, and whether for `problems` (the default) or `always`. Like the other optional settings, only managed when
+  set: left out keeps what the server has (set in the panel); removed from the configuration resets them (no
+  addresses, `problems`).
 
 ## v0.5.0 (2026-11-28) - with apicp 0.9.0 (proxy sites), 0.10.0 (firewall address lists), 0.11.2 (plain HTTP on proxy sites)
 
