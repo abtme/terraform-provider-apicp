@@ -31,6 +31,10 @@ resource "apicp_system_backup_config" "this" {
   encrypt     = true     # needs an encryption key on the server
   backup_unit = "domain" # or "account" for one archive per account
   verify      = true     # read every run back after it is written
+
+  # Email each run's result (apicp v0.8.7+): "problems" (the default) or "always".
+  notify_emails = ["backups@example.com"]
+  notify_on     = "problems"
 }
 
 output "system_backup_last_run_at" {
@@ -59,6 +63,8 @@ output "system_backup_warnings" {
 - `compress` (Boolean) Compress the archive file. Omit to keep the server's setting (its default is on); removing it from the configuration puts back that default. The parts from the node are already compressed, and raw files are unaffected.
 - `encrypt` (Boolean) Encrypt backups. Omit to keep the server's setting (its default is on whenever it has an encryption key); removing it from the configuration puts it back to that default. `true` without a key is refused. Keys are set up in the panel or API, never here.
 - `format` (String) How archives are written: `targz`, `zip` or `raw` (plain files in a folder). Omit to keep the server's setting; removing it from the configuration puts back the server's default.
+- `notify_emails` (Set of String) Email each run's result to these addresses (at most 10, bare addresses), through the server's own mail system. Which runs: `notify_on`. Omit to keep the server's setting (set in the panel or with `apicp backup configure`); removing it from the configuration, or `[]`, removes every address. Check delivery with the panel's test button. Needs apicp v0.8.7 or later.
+- `notify_on` (String) Which runs are emailed to `notify_emails`: `problems` (the server's default: a failed run, or one where an archive worked only after a retry) or `always` (every run). Omit to keep the server's setting; removing it from the configuration puts back `problems`. Needs apicp v0.8.7 or later.
 - `retention` (Number) How many scheduled run folders to keep (older ones are removed only after a run with no failure), and how many one-off backups to keep of each part of an account (each website, mail domain and the settings archive). `0` keeps every backup; otherwise 1 to 99. Leave it out to keep the server's value (shown here).
 - `schedule_days` (Set of String) Days to run on (`mon` to `sun`); none means every day. Omit to keep the server's setting; removing it from the configuration clears it. Needs `schedule_time`.
 - `schedule_time` (String) Time of day to run, 24-hour `HH:MM` (for example `03:30`). Omit to keep the server's setting; with none the scheduler runs every 24 hours. Removing it from the configuration clears it.

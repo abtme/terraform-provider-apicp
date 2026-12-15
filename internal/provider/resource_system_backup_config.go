@@ -50,6 +50,9 @@ type SystemBackupConfigResourceModel struct {
 	Verify            types.Bool   `tfsdk:"verify"`
 	EncryptionWarning types.String `tfsdk:"encryption_warning"`
 	LastRunWarnings   types.List   `tfsdk:"last_run_warnings"`
+
+	NotifyEmails types.Set    `tfsdk:"notify_emails"`
+	NotifyOn     types.String `tfsdk:"notify_on"`
 }
 
 func (r *SystemBackupConfigResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -100,6 +103,18 @@ func (r *SystemBackupConfigResource) Schema(_ context.Context, _ resource.Schema
 			"verify": schema.BoolAttribute{
 				Optional:            true,
 				MarkdownDescription: "The restore check after each backup run, scheduled or one-off (`apicp_account_backup` shows it per archive); the server's default is on. Every archive is read back, decrypted, its manifest parsed and every member read to the end; a failed check fails the run, so older backups are not pruned. Over SFTP it transfers everything twice. Omit to keep the server's setting. Needs apicp v0.7.0 or later.",
+			},
+			"notify_emails": schema.SetAttribute{
+				Optional:    true,
+				ElementType: types.StringType,
+				MarkdownDescription: "Email each run's result to these addresses (at most 10, bare addresses), through the server's own mail system. " +
+					"Which runs: `notify_on`. Omit to keep the server's setting (set in the panel or with `apicp backup configure`); removing it from the " +
+					"configuration, or `[]`, removes every address. Check delivery with the panel's test button. Needs apicp v0.8.7 or later.",
+			},
+			"notify_on": schema.StringAttribute{
+				Optional: true,
+				MarkdownDescription: "Which runs are emailed to `notify_emails`: `problems` (the server's default: a failed run, or one where an archive worked only after a retry) " +
+					"or `always` (every run). Omit to keep the server's setting; removing it from the configuration puts back `problems`. Needs apicp v0.8.7 or later.",
 			},
 			"encryption_warning": schema.StringAttribute{
 				Computed:            true,
@@ -189,6 +204,20 @@ func refreshManaged(cfg *client.SystemBackupConfig, m *SystemBackupConfigResourc
 	}
 	if !m.BackupUnit.IsNull() && cfg.BackupUnit != "" {
 		m.BackupUnit = types.StringValue(cfg.BackupUnit)
+	}
+	if !m.NotifyOn.IsNull() {
+		on := cfg.NotifyOn
+		if on == "" {
+			on = "problems"
+		}
+		m.NotifyOn = types.StringValue(on)
+	}
+	if !m.NotifyEmails.IsNull() {
+		emails := cfg.NotifyEmails
+		if emails == nil {
+			emails = []string{}
+		}
+		m.NotifyEmails, _ = types.SetValueFrom(context.Background(), types.StringType, emails)
 	}
 }
 
@@ -300,9 +329,15 @@ func (r *SystemBackupConfigResource) put(ctx context.Context, config, prior *Sys
 	if known(config.Verify) {
 		newer = append(newer, "verify")
 	}
+	if known(config.NotifyEmails) {
+		newer = append(newer, "notify_emails")
+	}
+	if known(config.NotifyOn) {
+		newer = append(newer, "notify_on")
+	}
 	if len(newer) > 0 {
 		diags.AddError("Backup setting not supported by this apicpd",
-			fmt.Sprintf("%s need apicp v0.7.0 or later (per-domain backups); this apicpd has no PATCH /v1/system/backup-config. Upgrade apicp, or leave them out. Nothing was changed.", strings.Join(newer, " and ")))
+			fmt.Sprintf("%s need apicp v0.7.0 or later (per-domain backups; notify_emails and notify_on v0.8.7); this apicpd has no PATCH /v1/system/backup-config. Upgrade apicp, or leave them out. Nothing was changed.", strings.Join(newer, " and ")))
 		return nil, nil
 	}
 
@@ -352,6 +387,7 @@ func patchBody(ctx context.Context, config, prior *SystemBackupConfigResourceMod
 	str("schedule_time", func(m *SystemBackupConfigResourceModel) attr.Value { return m.ScheduleTime })
 	str("timezone", func(m *SystemBackupConfigResourceModel) attr.Value { return m.Timezone })
 	str("backup_unit", func(m *SystemBackupConfigResourceModel) attr.Value { return m.BackupUnit })
+	str("notify_on", func(m *SystemBackupConfigResourceModel) attr.Value { return m.NotifyOn })
 
 	boolean := func(key string, get func(*SystemBackupConfigResourceModel) attr.Value) {
 		if v := get(config); known(v) {
@@ -370,6 +406,13 @@ func patchBody(ctx context.Context, config, prior *SystemBackupConfigResourceMod
 		body["schedule_days"] = days
 	} else if prior != nil && known(prior.ScheduleDays) {
 		body["schedule_days"] = []string{}
+	}
+	if known(config.NotifyEmails) {
+		emails := []string{}
+		diags.Append(config.NotifyEmails.ElementsAs(ctx, &emails, false)...)
+		body["notify_emails"] = emails
+	} else if prior != nil && known(prior.NotifyEmails) {
+		body["notify_emails"] = []string{}
 	}
 	return body
 }

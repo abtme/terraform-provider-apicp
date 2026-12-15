@@ -32,6 +32,10 @@ type SystemBackupConfig struct {
 	EncryptionAvailable bool     `json:"encryption_available"`
 	EncryptionWarning   string   `json:"encryption_warning,omitempty"`
 	LastRunWarnings     []string `json:"last_run_warnings,omitempty"`
+
+	// From apicp v0.8.7: who gets each run's result by email, and which runs ("" = problems).
+	NotifyEmails []string `json:"notify_emails,omitempty"`
+	NotifyOn     string   `json:"notify_on,omitempty"`
 }
 
 // SystemBackupConfigInput is what PUT /v1/system/backup-config takes. The

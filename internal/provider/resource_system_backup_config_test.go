@@ -326,11 +326,13 @@ func TestSystemBackupConfigPutBodyIsExact(t *testing.T) {
 // Every key the provider can PATCH is one apicp knows.
 func TestSystemBackupConfigPatchBodyHasOnlyKnownFields(t *testing.T) {
 	known := map[string]bool{"enabled": true, "destination": true, "retention": true, "format": true, "compress": true, "encrypt": true,
-		"backup_unit": true, "verify": true, "schedule_time": true, "schedule_days": true, "timezone": true}
+		"backup_unit": true, "verify": true, "schedule_time": true, "schedule_days": true, "timezone": true,
+		"notify_emails": true, "notify_on": true}
 	f := &fakeBackupConfig{}
 	resp, _ := backupConfigCreate(t, f, map[string]any{"enabled": true, "destination": "local", "retention": int64(4),
 		"format": "zip", "compress": true, "encrypt": true, "schedule_time": "03:30", "schedule_days": []string{"mon"},
-		"timezone": "Europe/London", "backup_unit": "account", "verify": true})
+		"timezone": "Europe/London", "backup_unit": "account", "verify": true,
+		"notify_emails": []string{"ops@example.org"}, "notify_on": "always"})
 	if resp.Diagnostics.HasError() || len(f.patches) != 1 {
 		t.Fatalf("diagnostics %v, PATCHes %v", resp.Diagnostics, f.patches)
 	}
@@ -341,5 +343,83 @@ func TestSystemBackupConfigPatchBodyHasOnlyKnownFields(t *testing.T) {
 		if !known[k] {
 			t.Errorf("PATCH sends %q, which apicp does not know", k)
 		}
+	}
+}
+
+// notify_emails and notify_on: sent when set, reset when removed ([] and ""), never sent when never managed, and a
+// change made outside Terraform shows as drift.
+func TestSystemBackupConfigNotify(t *testing.T) {
+	f := &fakeBackupConfig{}
+	resp, got := backupConfigCreate(t, f, map[string]any{"enabled": true, "destination": "local",
+		"notify_emails": []string{"ops@example.org", "me@example.org"}, "notify_on": "always"})
+	if resp.Diagnostics.HasError() || len(f.patches) != 1 {
+		t.Fatalf("diagnostics %v, PATCHes %v", resp.Diagnostics, f.patches)
+	}
+	p := f.patches[0]
+	if p["notify_on"] != "always" || len(p["notify_emails"].([]any)) != 2 {
+		t.Errorf("PATCH body = %v", p)
+	}
+	if got.NotifyOn.ValueString() != "always" || len(got.NotifyEmails.Elements()) != 2 {
+		t.Errorf("state notify = %v %v", got.NotifyOn, got.NotifyEmails)
+	}
+
+	// never managed: not sent
+	f2 := &fakeBackupConfig{}
+	backupConfigCreate(t, f2, map[string]any{"enabled": true, "destination": "local"})
+	if _, has := f2.patches[0]["notify_emails"]; has {
+		t.Errorf("unmanaged notify_emails was sent: %v", f2.patches[0])
+	}
+	if _, has := f2.patches[0]["notify_on"]; has {
+		t.Errorf("unmanaged notify_on was sent: %v", f2.patches[0])
+	}
+
+	// removed from the configuration: reset
+	r := &SystemBackupConfigResource{client: f.client(t)}
+	sch := resourceSchema(t, r)
+	prior := map[string]any{"id": "system_backup_config", "enabled": true, "destination": "local", "retention": int64(3),
+		"notify_emails": []string{"ops@example.org"}, "notify_on": "always",
+		"next_run_at": "", "last_run_at": "", "last_run_error": "", "encryption_warning": "", "last_run_warnings": []string{}}
+	config := map[string]any{"enabled": true, "destination": "local"}
+	plan := map[string]any{"id": "system_backup_config", "enabled": true, "destination": "local", "retention": int64(3),
+		"next_run_at": unknownValue{}, "last_run_at": unknownValue{}, "last_run_error": unknownValue{},
+		"encryption_warning": unknownValue{}, "last_run_warnings": unknownValue{}}
+	f.patches = nil
+	uresp := resource.UpdateResponse{State: tfsdk.State{Schema: sch, Raw: objectValue(t, sch, prior)}}
+	r.Update(context.Background(), resource.UpdateRequest{
+		Plan:   tfsdk.Plan{Schema: sch, Raw: objectValue(t, sch, plan)},
+		Config: tfsdk.Config{Schema: sch, Raw: objectValue(t, sch, config)},
+		State:  tfsdk.State{Schema: sch, Raw: objectValue(t, sch, prior)},
+	}, &uresp)
+	if uresp.Diagnostics.HasError() || len(f.patches) != 1 {
+		t.Fatalf("diagnostics %v, PATCHes %v", uresp.Diagnostics, f.patches)
+	}
+	if f.patches[0]["notify_on"] != "" || len(f.patches[0]["notify_emails"].([]any)) != 0 {
+		t.Errorf("reset PATCH = %v, want notify_on \"\" and notify_emails []", f.patches[0])
+	}
+
+	// drift: the server's list replaces the managed one on read; notify_on "" reads as problems
+	f3 := &fakeBackupConfig{}
+	r3 := &SystemBackupConfigResource{client: f3.client(t)}
+	sch3 := resourceSchema(t, r3)
+	f3.get["notify_emails"] = []string{"other@example.org"}
+	state := tfsdk.State{Schema: sch3, Raw: objectValue(t, sch3, map[string]any{"id": "system_backup_config", "enabled": true,
+		"destination": "local", "retention": int64(3), "notify_emails": []string{"ops@example.org"}, "notify_on": "always"})}
+	rresp := resource.ReadResponse{State: state}
+	r3.Read(context.Background(), resource.ReadRequest{State: state}, &rresp)
+	var read SystemBackupConfigResourceModel
+	rresp.State.Get(context.Background(), &read)
+	var emails []string
+	read.NotifyEmails.ElementsAs(context.Background(), &emails, false)
+	if len(emails) != 1 || emails[0] != "other@example.org" || read.NotifyOn.ValueString() != "problems" {
+		t.Errorf("read notify = %v %v, want [other@example.org] problems", emails, read.NotifyOn)
+	}
+}
+
+// An apicpd without PATCH has no notify settings: refused before anything is written.
+func TestSystemBackupConfigOldApicpdRefusesNotify(t *testing.T) {
+	f := &fakeBackupConfig{old: true}
+	resp, _ := backupConfigCreate(t, f, map[string]any{"enabled": true, "destination": "local", "notify_on": "always"})
+	if !resp.Diagnostics.HasError() || !strings.Contains(resp.Diagnostics.Errors()[0].Detail(), "notify_on") || len(f.puts) != 0 {
+		t.Fatalf("diagnostics %v, PUTs %v", resp.Diagnostics, f.puts)
 	}
 }

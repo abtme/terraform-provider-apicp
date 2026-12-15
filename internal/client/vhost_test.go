@@ -176,3 +176,49 @@ func TestHTTPRedirectSentOnlyWhenSet(t *testing.T) {
 		t.Errorf("http_redirect false read back as %v", v2.HTTPRedirect)
 	}
 }
+
+// redirect_aliases is sent only when set, so an older apicp sees the same request; an answer without it reads false.
+func TestRedirectAliasesSentOnlyWhenSet(t *testing.T) {
+	c, last := capture(t, `{"id":"vh_1","domain":"example.test"}`)
+	v, err := c.CreateVhost("example.test", []string{"www.example.test"}, VhostRuntime{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(*last, "redirect_aliases") {
+		t.Errorf("unset redirect_aliases was sent: %s", *last)
+	}
+	if v.RedirectAliases {
+		t.Error("an answer without the field read as true")
+	}
+	on := true
+	if _, err := c.PatchVhost("vh_1", "example.test", []string{"www.example.test"}, VhostRuntime{RedirectAliases: &on}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(*last, `"redirect_aliases":true`) {
+		t.Errorf("redirect_aliases true not sent: %s", *last)
+	}
+	c2, _ := capture(t, `{"id":"vh_1","domain":"example.test","aliases":["www.example.test"],"redirect_aliases":true}`)
+	v2, err := c2.GetVhost("vh_1")
+	if err != nil || !v2.RedirectAliases {
+		t.Errorf("redirect_aliases true read back as %v (%v)", v2, err)
+	}
+}
+
+// http2 is sent only when set; an answer without it (apicp before 0.13.0) reads as nil, which the resource treats as true.
+func TestHTTP2SentOnlyWhenSet(t *testing.T) {
+	c, last := capture(t, `{"id":"vh_1","domain":"example.test"}`)
+	v, err := c.CreateVhost("example.test", nil, VhostRuntime{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(*last, "http2") || v.HTTP2 != nil {
+		t.Errorf("unset http2: sent %s, read %v", *last, v.HTTP2)
+	}
+	off := false
+	if _, err := c.PatchVhost("vh_1", "example.test", nil, VhostRuntime{HTTP2: &off}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(*last, `"http2":false`) {
+		t.Errorf("http2 false not sent: %s", *last)
+	}
+}

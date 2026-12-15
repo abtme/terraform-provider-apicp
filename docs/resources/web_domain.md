@@ -28,6 +28,18 @@ resource "apicp_tls_certificate" "with_www" {
   vhost_id = apicp_web_domain.with_www.id
 }
 
+# The same, but www.example.info only redirects to https://example.info (apicp 0.15.0+), so the
+# site has one address. The certificate still covers both names.
+resource "apicp_web_domain" "www_redirects" {
+  domain           = "example.info"
+  aliases          = ["www.example.info"]
+  redirect_aliases = true
+}
+
+resource "apicp_tls_certificate" "www_redirects" {
+  vhost_id = apicp_web_domain.www_redirects.id
+}
+
 # A Node.js app instead of static files or PHP: deploy it into /home/<unix_user>/app over SSH
 # (see apicp_ssh_access), build it, then touch ~/app/restart.txt. EmDash and other Astro sites
 # work with the default start file, dist/server/entry.mjs.
@@ -52,6 +64,8 @@ resource "apicp_web_domain" "node_app" {
 - `php_version` (String) PHP-FPM version to serve this domain with: `5.6`, `7.2`, `7.4`, `8.0`, `8.1`, `8.2`, `8.3`, `8.4`, `8.5`, or `8.6` (whichever the server offers). Omit (or set to `""`) for static content only, the default — apicp never installs a PHP version itself, a domain can only select one already provisioned on its node. Cannot be set together with `node_version`.
 - `proxy_port` (Number) Make this a proxy site (apicp 0.9+): nginx passes every request except the certificate check to a service the server's administrator runs on `127.0.0.1:proxy_port` (no upload size limit, streamed, 900 s timeouts). Admin tokens only. Cannot be set together with `php_version` or `node_version`. `0` (or removing it) makes it a plain site again.
 - `http_redirect` (Boolean) Proxy sites only (apicp 0.11.2+): `false` makes port 80 pass requests to the service too (with `X-Forwarded-Proto: http`) instead of redirecting them to HTTPS, e.g. for a `curl example.com` style service; the service then handles plain HTTP itself (and redirects browsers if it wants to). Admin tokens only. Left out: whatever the site has (`true`, redirect, unless changed elsewhere). Removing `proxy_port` resets it to `true`. Sent only when set, so older apicp sees the same request as before.
+- `http2` (Boolean) apicp 0.13.0+: `false` keeps the site's HTTPS on HTTP/1.1; `true` uses HTTP/2 where the server's nginx has it (1.25.1 or newer). Left out: whatever the site has (`true` for an ordinary site, `false` for a proxy site, where big uploads are much faster over HTTP/1.1). Changing `proxy_port` to or from 0 without setting it returns it to the new kind's default. Sent only when set, so older apicp sees the same request as before.
+- `redirect_aliases` (Boolean) apicp 0.15.0+: `true` makes every alias answer with a permanent redirect (301) to `https://<domain>` and the same path, so the site has one address (`www.example.com` to `example.com`). Works once the site has a certificate; the certificate keeps covering the aliases and their renewals keep working. No effect without `aliases`. Left out: whatever the site has (`false`, the aliases serve the site, unless changed elsewhere). Sent only when set, so older apicp sees the same request as before.
 
 ### Read-Only
 
